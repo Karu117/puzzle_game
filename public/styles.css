@@ -330,6 +330,13 @@ textarea { resize: vertical; line-height: 1.5; }
 .ans { flex: none; width: 28px; height: 28px; display: inline-grid; place-items: center; border-radius: 8px; color: var(--surface); font-family: var(--font-display); font-weight: 400; }
 .ans-O { background: var(--o); }
 .ans-X { background: var(--x); }
+.ans-none { background: var(--muted); }
+
+.reveal-pick { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: var(--paper); }
+.reveal-pick .field-label { margin: 0; }
+.btn-o { background: var(--o); color: var(--surface); }
+.btn-x { background: var(--x); color: var(--surface); }
+.btn-grid:has(#reveal[hidden]) #to-ceremony { grid-column: 1 / -1; }
 
 .custom-q summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
 .custom-form { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
@@ -343,6 +350,8 @@ textarea { resize: vertical; line-height: 1.5; }
 }
 .ox-toggle input:checked[value='O'] + span { background: var(--o); color: var(--surface); }
 .ox-toggle input:checked[value='X'] + span { background: var(--x); color: var(--surface); }
+.ox-toggle .ox-later { width: auto; padding: 0 12px; font-family: var(--font-body); font-size: 14px; font-weight: 700; }
+.ox-toggle input:checked[value=''] + span { background: var(--ink); color: var(--surface); }
 .ox-toggle input:focus-visible + span { outline: 3px solid var(--o); outline-offset: 2px; }
 
 .stepper { display: flex; align-items: center; border: 3px solid var(--ink); border-radius: 14px; overflow: hidden; }
