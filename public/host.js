@@ -80,6 +80,10 @@ if (pin) login(pin);
 
 $('ask-next').addEventListener('click', (e) => run(e.currentTarget, 'ask', { seconds: Number($('seconds').value) }));
 $('reveal').addEventListener('click', (e) => run(e.currentTarget, 'reveal'));
+$('reveal-pick').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-answer]');
+  if (btn) run(btn, 'reveal', { answer: btn.dataset.answer });
+});
 $('to-ceremony').addEventListener('click', (e) => {
   ceremonyDismissed = false;
   run(e.currentTarget, 'ceremony');
@@ -158,7 +162,7 @@ $('prize-form').addEventListener('submit', async (e) => {
 function renderBank() {
   const ta = $('bank');
   if (document.activeElement !== ta) {
-    ta.value = bank.map((q) => `${q.answer} ${q.text}${q.explain ? ` // ${q.explain}` : ''}`).join('\n');
+    ta.value = bank.map((q) => `${q.answer || '?'} ${q.text}${q.explain ? ` // ${q.explain}` : ''}`).join('\n');
   }
 }
 
@@ -169,15 +173,17 @@ $('bank-form').addEventListener('submit', async (e) => {
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => {
-      const m = line.match(/^([OoXx])[\s.:|)-]+(.+)$/);
-      if (!m) return null;
-      const [text, ...rest] = m[2].split('//');
-      return text.trim() ? { answer: m[1].toUpperCase(), text: text.trim(), explain: rest.join('//').trim() } : null;
+      // A leading O/X sets the answer; "?" or no prefix leaves it for the host to pick at reveal.
+      const m = line.match(/^([OoXx?？])[\s.:|)-]+(.*)$/);
+      const tag = m?.[1].toUpperCase();
+      const answer = tag === 'O' || tag === 'X' ? tag : null;
+      const [text, ...rest] = (m ? m[2] : line).split('//');
+      return text.trim() ? { answer, text: text.trim(), explain: rest.join('//').trim() } : null;
     });
   const bad = parsed.findIndex((q) => !q);
   if (bad !== -1) {
     $('ctrl-msg').textContent = '';
-    $('bank-progress').textContent = `${bad + 1}번째 줄 형식을 확인해 주세요. (예: O 문제 내용)`;
+    $('bank-progress').textContent = `${bad + 1}번째 줄에 문제 내용이 없어요. (예: O 문제 내용)`;
     return;
   }
   $('bank').blur();
@@ -204,7 +210,10 @@ function render(data) {
       ? `${players.length}명 입장! 인원이 다 차지 않아도 지금 바로 시작할 수 있어요.`
       : '참가자 입장을 기다리는 중입니다.';
   } else if (state.question) {
-    $('q-kicker').textContent = phase === 'reveal' || phase === 'ceremony' ? `정답은 ${state.question.answer}!` : `문제 ${state.round}`;
+    $('q-kicker').textContent =
+      phase === 'reveal' || phase === 'ceremony'
+        ? `정답은 ${state.question.answer}!`
+        : `문제 ${state.round}${state.question.needsAnswer ? ' · 정답 미지정' : ''}`;
     $('q-text').textContent = state.question.text;
   }
   showExplain($('q-explain'), phase === 'reveal' || phase === 'ceremony' ? state.question?.explain : '');
@@ -216,6 +225,7 @@ function render(data) {
   if (phase === 'question') {
     const chosen = alive.filter((p) => choices[p.id]).length;
     result = `${alive.length}명 중 ${chosen}명 선택 완료`;
+    if (state.question?.needsAnswer && clock() >= state.endsAt) result = `시간 종료! ${result} · 정답을 골라 공개하세요`;
   } else if (phase === 'reveal' && r) {
     result = r.allWrongSaved
       ? `전원 오답! 모두 생존 (O ${r.counts.O} · X ${r.counts.X} · 미선택 ${r.counts.none})`
@@ -226,14 +236,17 @@ function render(data) {
 
   const next = state.nextBankIndex == null ? null : bank[state.nextBankIndex];
   $('next-preview').innerHTML = next
-    ? `<span class="next-label">다음 문제 (랜덤) ${state.bankIndex + 1}/${state.orderSize}</span><span class="next-text"><b class="ans ans-${next.answer}">${next.answer}</b>${escapeHtml(next.text)}</span>`
+    ? `<span class="next-label">다음 문제 (랜덤) ${state.bankIndex + 1}/${state.orderSize}</span><span class="next-text"><b class="ans ans-${next.answer || 'none'}" ${next.answer ? '' : 'title="정답 미지정 (공개 때 선택)"'}>${next.answer || '?'}</b>${escapeHtml(next.text)}</span>`
     : `<span class="next-label">문제 은행 소진</span><span class="next-text">직접 문제를 내거나 문제 은행에 추가하세요.</span>`;
 
   const canAsk = (phase === 'lobby' || phase === 'reveal') && alive.length >= 1;
   $('ask-next').disabled = !canAsk || !next;
   $('ask-next').textContent = phase === 'lobby' ? `게임 시작 (${players.length}명)` : '다음 문제 출제';
   $('custom-form').querySelector('button').disabled = !canAsk;
+  const pickAnswer = phase === 'question' && Boolean(state.question?.needsAnswer);
+  $('reveal').hidden = pickAnswer;
   $('reveal').disabled = phase !== 'question';
+  $('reveal-pick').hidden = !pickAnswer;
   $('to-ceremony').disabled = phase === 'question' || phase === 'ceremony' || players.length === 0;
   $('to-ceremony').classList.toggle('is-pulse', phase === 'reveal' && r?.survivors === 1);
 
@@ -272,7 +285,8 @@ function frame() {
   if (latest) {
     const left = renderTimer($('timer'), latest.state, clock);
     const { phase, round } = latest.state;
-    if (phase === 'question' && left <= 0 && autoRevealRound !== round) {
+    // Undecided questions wait for the host to pick O or X instead of auto-revealing.
+    if (phase === 'question' && left <= 0 && autoRevealRound !== round && !latest.state.question?.needsAnswer) {
       autoRevealRound = round;
       setTimeout(() => latest?.state.phase === 'question' && run(null, 'reveal'), 700);
     }
